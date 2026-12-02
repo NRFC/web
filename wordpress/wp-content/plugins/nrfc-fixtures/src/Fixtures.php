@@ -122,6 +122,7 @@ class Fixtures {
         add_filter('manage_edit-' . self::CPT . '_sortable_columns', [$this, 'register_sortable_columns']);
         add_action('pre_get_posts', [$this, 'handle_admin_sorting']);
         add_action('restrict_manage_posts', [$this, 'filter_by_team'], 10, 2);
+		add_filter( 'posts_search', array( $this, 'search_fixtures_by_meta' ), 20, 2 );
 
 		// Add admin pages
 		add_action( 'admin_menu', array( $this, 'register_admin_pages' ) );
@@ -1208,6 +1209,76 @@ class Fixtures {
 		} elseif ( $orderby === 'fixture_team' ) {
 			add_filter( 'posts_clauses', array( $this, 'sort_by_team_taxonomy' ), 10, 2 );
 		}
+	}
+
+	/**
+	 * Extend the admin fixture search to include fixture metadata and taxonomy terms.
+	 *
+	 * Searches the title, date, kick-off time, venue, notes, team, opposing club,
+	 * opposing team, and competition. Other WordPress searches are not changed.
+	 *
+	 * @param string   $search Existing WordPress search SQL.
+	 * @param \WP_Query $query  Current query.
+	 * @return string
+	 */
+	public function search_fixtures_by_meta( $search, $query ): string {
+		global $wpdb;
+
+		// Only change the main search on the Fixtures admin list screen.
+		if (
+			! is_admin()
+			|| ! $query->is_main_query()
+			|| ! $query->is_search()
+			|| $query->get( 'post_type' ) !== self::CPT
+		) {
+			return $search;
+		}
+
+		$search_term = trim( (string) $query->get( 's' ) );
+		if ( $search_term === '' ) {
+			return $search;
+		}
+
+		$like = '%' . $wpdb->esc_like( $search_term ) . '%';
+
+		// Keep the query scoped to the fixture post type; these EXISTS clauses
+		// avoid duplicate fixture rows when a post has multiple taxonomy terms.
+		$sql = " AND (
+			{$wpdb->posts}.post_title LIKE %s
+			OR EXISTS (
+				SELECT 1
+				FROM {$wpdb->postmeta} AS fixture_search_meta
+				WHERE fixture_search_meta.post_id = {$wpdb->posts}.ID
+				AND fixture_search_meta.meta_key IN ( %s, %s, %s, %s )
+				AND fixture_search_meta.meta_value LIKE %s
+			)
+			OR EXISTS (
+				SELECT 1
+				FROM {$wpdb->term_relationships} AS fixture_search_relationships
+				INNER JOIN {$wpdb->term_taxonomy} AS fixture_search_taxonomy
+					ON fixture_search_relationships.term_taxonomy_id = fixture_search_taxonomy.term_taxonomy_id
+				INNER JOIN {$wpdb->terms} AS fixture_search_terms
+					ON fixture_search_taxonomy.term_id = fixture_search_terms.term_id
+				WHERE fixture_search_relationships.object_id = {$wpdb->posts}.ID
+				AND fixture_search_taxonomy.taxonomy IN ( %s, %s, %s, %s )
+				AND fixture_search_terms.name LIKE %s
+			)
+		)";
+
+		return $wpdb->prepare(
+			$sql,
+			$like,
+			self::META_DATE,
+			self::META_KICK_OFF_TIME,
+			self::META_VENUE,
+			self::META_NOTES,
+			$like,
+			self::TAX_TEAM,
+			self::TAX_OPPOSING_CLUB,
+			self::TAX_OPPOSING_TEAM,
+			self::TAX_COMPETITION,
+			$like
+		);
 	}
 
 	/**
