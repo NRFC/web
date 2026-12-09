@@ -10,7 +10,7 @@
     "type": "git",
     "url": "git+https://github.com/NRFC/web.git"
   },
-  "license": "ISC",
+  "license": "GPL-3.0-only",
   "author": "Toby Batch <rugby@nfn.org.uk>",
   "type": "commonjs",
   "main": "index.js",
