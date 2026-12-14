@@ -240,6 +240,44 @@ class Fixtures {
 			return new \WP_Error( 'forbidden_fixture', __( 'You do not have permission to edit this fixture.', 'nrfc-fixtures' ) );
 		}
 
+		// Delete (un-publish) instead of saving.
+		if ( 'delete' === $this->get_frontend_posted_value( 'fixture_action' ) ) {
+			if ( ! $fixture_id ) {
+				return new \WP_Error( 'no_fixture', __( 'There is no fixture to delete.', 'nrfc-fixtures' ) );
+			}
+
+			// Get the team now, so we know where to redirect afterwards.
+			$fixture_teams = wp_get_object_terms( $fixture_id, self::TAX_TEAM );
+			$team_slug     = ( ! is_wp_error( $fixture_teams ) && ! empty( $fixture_teams ) ) ? $fixture_teams[0]->slug : '';
+
+			$result = wp_delete_post( $fixture_id );
+
+			if ( ! $result ) {
+				return new \WP_Error(
+					'fixture_delete_failed',
+					__( 'The fixture could not be deleted.', 'nrfc-fixtures' )
+				);
+			}
+
+			// Get the page the user came from.
+			$return_url = '';
+
+			if ( isset( $_POST['return_url'] ) && is_scalar( $_POST['return_url'] ) ) {
+				$return_url = esc_url_raw(
+					wp_unslash( (string) $_POST['return_url'] )
+				);
+			}
+
+			// Validate the redirect URL.
+			$redirect = wp_validate_redirect(
+				$return_url,
+				home_url( '/fixtures/' )
+			);
+
+			// Redirect back to the original team page.
+			wp_safe_redirect( $redirect );
+			exit;
+		}
 		$team_id = isset( $_POST['fixture_team'] ) ? absint( $_POST['fixture_team'] ) : 0;
 		$team    = $team_id ? get_term( $team_id, self::TAX_TEAM ) : null;
 		if ( ! ( $team instanceof \WP_Term ) || ! $this->can_manage_fixture_team( $team_id ) ) {
@@ -361,7 +399,13 @@ class Fixtures {
 			$this->enqueue_frontend_form_styles();
 		}
 
-		get_header();
+		$return_url = isset( $_POST['return_url'] ) && is_scalar( $_POST['return_url'] )
+			? wp_validate_redirect(
+				esc_url_raw( wp_unslash( (string) $_POST['return_url'] ) ),
+				home_url( '/fixtures/' )
+			)
+			: wp_validate_redirect( wp_get_referer(), home_url( '/fixtures/' ) );
+				get_header();
 		?>
 		<main class="nrfc-fixture-form wrap">
 			<h1><?php echo esc_html( $fixture_id ? __( 'Edit Fixture', 'nrfc-fixtures' ) : __( 'Create Fixture', 'nrfc-fixtures' ) ); ?></h1>
@@ -371,8 +415,10 @@ class Fixtures {
 			<?php foreach ( $errors as $error ) : ?>
 				<p class="notice notice-error"><?php echo esc_html( $error ); ?></p>
 			<?php endforeach; ?>
-			<form method="post" action="<?php echo esc_url( home_url( '/fixtures/edit/' . ( $fixture_id ? '?fixture_id=' . $fixture_id : '' ) ) ); ?>">
+			<form method="post" action="<?php echo esc_url( home_url( '/fixtures/edit/' ) ); ?>">
 				<?php wp_nonce_field( 'save_frontend_fixture', self::NONCE_FRONTEND ); ?>
+				<input type="hidden" name="return_url"
+					value="<?php echo esc_url( $return_url ); ?>">
 				<input type="hidden" name="fixture_id" value="<?php echo esc_attr( (string) $fixture_id ); ?>">
 				<table class="form-table">
 					<tr>
@@ -419,7 +465,19 @@ class Fixtures {
 						<td><textarea class="large-text" rows="4" id="fixture_notes" name="fixture_notes"><?php echo esc_textarea( (string) $notes ); ?></textarea></td>
 					</tr>
 				</table>
-				<p><button type="submit" class="button button-primary"><?php esc_html_e( 'Save Fixture', 'nrfc-fixtures' ); ?></button></p>
+				<p>
+				<button type="submit" name="fixture_action" value="save" class="button button-primary">
+					<?php esc_html_e( 'Save Fixture', 'nrfc-fixtures' ); ?>
+				</button>
+
+				<?php if ( $fixture_id ) : ?>
+					<button type="submit" name="fixture_action" value="delete" class="button nrfc-delete-button"
+							formnovalidate
+							onclick="return confirm('<?php echo esc_js( __( 'Are you sure you want to delete this fixture?', 'nrfc-fixtures' ) ); ?>');">
+						<?php esc_html_e( 'Delete Fixture', 'nrfc-fixtures' ); ?>
+					</button>
+				<?php endif; ?>
+			</p>
 			</form>
 		</main>
 		<?php
