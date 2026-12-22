@@ -25,6 +25,8 @@ This plugin adds a "Fixture" custom post type to manage rugby matches for the No
 
 Once activated, a "Fixtures" menu item will appear in the WordPress admin sidebar. Users with a team editor role can also add fixtures from the fixtures grid and update fixtures assigned to their team at `/fixtures/edit/`.
 
+The **Fixtures (NRFC)** widget includes an **Always show** weekday checklist. Selected weekdays add a date row when no fixture is scheduled for that day; set both the start and end dates to enable these rows. Fixture dates and weekday rows are displayed chronologically, and existing fixture rows are not duplicated.
+
 ## Unit Testing
 
 This plugin now includes a PHPUnit setup for unit tests.

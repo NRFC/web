@@ -41,7 +41,7 @@ docker compose up
 
 ## Single Apache image
 
-`docker/production/Dockerfile` builds a self-contained image based on `wordpress:7.1.2-php8.4-apache`
+`docker/production/Dockerfile` builds a self-contained image based on `wordpress:7.2.0-php8.6-apache`
 containing WordPress core, the themes, plugins (with production Composer autoloaders), mu-plugins and
 production PHP/Apache config. Code is served from `/var/www/nrfc` and is read-only to Apache.
 
