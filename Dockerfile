@@ -1,8 +1,8 @@
 # Multi-stage build for development and production
-FROM php:8.4-apache as base
+FROM php:8.6-apache as base
 
 # Set build argument for version
-ARG VERSION=8.4
+ARG VERSION=8.6
 
 # Install system dependencies
 RUN apt-get update && apt-get install -y \
@@ -32,7 +32,6 @@ RUN docker-php-ext-install -j$(nproc) \
     exif \
     intl \
     bcmath \
-    opcache \
     soap
 
 # Enable Apache mod_rewrite
@@ -74,11 +73,7 @@ USER www-user
 # Production stage
 FROM base as production
 
-# Install additional production optimizations
-RUN docker-php-ext-install opcache
-
 # Copy production configuration
-COPY docker/production/opcache.ini /usr/local/etc/php/conf.d/opcache.ini
 COPY docker/production/apache-security.conf /etc/apache2/conf-available/security.conf
 
 # Set production PHP settings

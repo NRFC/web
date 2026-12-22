@@ -25,7 +25,7 @@ RUN set -eux; \
         rm -rf "${dir}tests" "${dir}composer.json" "${dir}composer.lock" "${dir}"phpunit.xml*; \
     done
 
-FROM wordpress:7.1.2-php8.4-apache
+FROM wordpress:7.2.0-php8.6-apache
 
 # Serve the site from a directory that is NOT the upstream VOLUME
 # (/var/www/html). Code baked into the image is therefore always what runs,
