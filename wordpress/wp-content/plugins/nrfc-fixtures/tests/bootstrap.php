@@ -11,6 +11,14 @@ if ( ! class_exists( 'WP_Widget' ) ) {
 
 		public function __construct( ...$args ) {
 		}
+
+		public function get_field_id( string $field_name ): string {
+			return 'widget-fixture-' . $field_name;
+		}
+
+		public function get_field_name( string $field_name ): string {
+			return 'widget-fixture[' . $field_name . ']';
+		}
 	}
 }
 
@@ -85,6 +93,9 @@ class FixturesTestState {
 	/** @var array<int, object> */
 	public static array $query_posts = array();
 
+	/** @var array<string, mixed>|null */
+	public static ?array $last_query_args = null;
+
 	/** @var array<int, array<string, mixed>> */
 	public static array $post_meta = array();
 
@@ -113,6 +124,7 @@ class FixturesTestState {
     {
         self::$terms = [];
         self::$query_posts = [];
+        self::$last_query_args = null;
         self::$post_meta = [];
         self::$object_terms = [];
         self::$query_vars = [];
@@ -129,16 +141,20 @@ if ( ! class_exists( 'WP_Query' ) ) {
 	class WP_Query {
 
 		public array $posts = array();
+		private int $current_post = 0;
 
 		public function __construct( array $args = array() ) {
 			$this->posts = FixturesTestState::$query_posts;
+			FixturesTestState::$last_query_args = $args;
 		}
 
 		public function have_posts(): bool {
-			return ! empty( $this->posts );
+			return $this->current_post < count( $this->posts );
 		}
 
 		public function the_post(): void {
+			$GLOBALS['post'] = $this->posts[ $this->current_post ];
+			++$this->current_post;
 		}
 	}
 }
@@ -229,6 +245,12 @@ if ( ! function_exists( 'get_post_meta' ) ) {
 	}
 }
 
+if ( ! function_exists( 'get_the_ID' ) ) {
+	function get_the_ID(): int {
+		return isset( $GLOBALS['post']->ID ) ? (int) $GLOBALS['post']->ID : 0;
+	}
+}
+
 if ( ! function_exists( 'wp_get_object_terms' ) ) {
 	function wp_get_object_terms( int $post_id, string $taxonomy, array $args = array() ): array {
 		return FixturesTestState::$object_terms[ $post_id ][ $taxonomy ] ?? array();
@@ -237,6 +259,9 @@ if ( ! function_exists( 'wp_get_object_terms' ) ) {
 
 if ( ! function_exists( 'get_the_title' ) ) {
 	function get_the_title( int|object $post = 0 ): string {
+		if ( 0 === $post && isset( $GLOBALS['post'] ) ) {
+			$post = $GLOBALS['post'];
+		}
 		if ( is_object( $post ) && isset( $post->post_title ) ) {
 			return $post->post_title;
 		}
@@ -247,6 +272,67 @@ if ( ! function_exists( 'get_the_title' ) ) {
 			}
 		}
 		return '';
+	}
+}
+
+if ( ! function_exists( 'get_post' ) ) {
+	function get_post( int $post_id ): ?object {
+		foreach ( FixturesTestState::$query_posts as $post ) {
+			if ( isset( $post->ID ) && (int) $post->ID === $post_id ) {
+				return $post;
+			}
+		}
+		return null;
+	}
+}
+
+if ( ! function_exists( 'wp_get_current_user' ) ) {
+	function wp_get_current_user(): object {
+		return (object) array( 'ID' => 0, 'roles' => array() );
+	}
+}
+
+if ( ! function_exists( 'wp_reset_postdata' ) ) {
+	function wp_reset_postdata(): void {
+		$GLOBALS['post'] = null;
+	}
+}
+
+if ( ! function_exists( 'is_admin' ) ) {
+	function is_admin(): bool {
+		return true;
+	}
+}
+
+if ( ! function_exists( 'get_option' ) ) {
+	function get_option( string $option, mixed $default = false ): mixed {
+		return 'date_format' === $option ? 'Y-m-d' : $default;
+	}
+}
+
+if ( ! function_exists( 'date_i18n' ) ) {
+	function date_i18n( string $format, int|false $timestamp = false ): string {
+		return date( $format, false === $timestamp ? time() : $timestamp );
+	}
+}
+
+if ( ! function_exists( 'add_action' ) ) {
+	function add_action( ...$args ): void {
+	}
+}
+
+if ( ! function_exists( 'add_filter' ) ) {
+	function add_filter( ...$args ): void {
+	}
+}
+
+if ( ! function_exists( 'register_activation_hook' ) ) {
+	function register_activation_hook( ...$args ): void {
+	}
+}
+
+if ( ! function_exists( 'register_deactivation_hook' ) ) {
+	function register_deactivation_hook( ...$args ): void {
 	}
 }
 
@@ -293,6 +379,28 @@ if ( ! function_exists( 'wp_die' ) ) {
 if ( ! function_exists( '__' ) ) {
 	function __( string $text, string $domain = 'default' ): string {
 		return $text;
+	}
+}
+
+if ( ! function_exists( '_e' ) ) {
+	function _e( string $text, string $domain = 'default' ): void {
+		echo __( $text, $domain );
+	}
+}
+
+if ( ! function_exists( 'esc_html_e' ) ) {
+	function esc_html_e( string $text, string $domain = 'default' ): void {
+		echo esc_html( __( $text, $domain ) );
+	}
+}
+
+if ( ! function_exists( 'checked' ) ) {
+	function checked( mixed $checked, mixed $current = true, bool $echo = true ): string {
+		$result = (string) $checked === (string) $current ? 'checked="checked"' : '';
+		if ( $echo ) {
+			echo $result;
+		}
+		return $result;
 	}
 }
 

@@ -2086,9 +2086,19 @@ class Fixtures {
 			$this->enqueue_block_styles();
 		}
 
-		$team_id    = ! empty( $attributes['teamId'] ) ? (int) $attributes['teamId'] : 0;
-		$start_date = ! empty( $attributes['startDate'] ) ? sanitize_text_field( $attributes['startDate'] ) : '';
-		$end_date   = ! empty( $attributes['endDate'] ) ? sanitize_text_field( $attributes['endDate'] ) : '';
+		$team_id          = ! empty( $attributes['teamId'] ) ? (int) $attributes['teamId'] : 0;
+		$start_date       = ! empty( $attributes['startDate'] ) ? sanitize_text_field( $attributes['startDate'] ) : '';
+		$end_date         = ! empty( $attributes['endDate'] ) ? sanitize_text_field( $attributes['endDate'] ) : '';
+		$weekdays         = array( 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday' );
+		$always_show      = is_array( $attributes['always_show'] ?? null )
+			? array_filter(
+                      $attributes['always_show'],
+                      static fn( mixed $day ): bool => is_string( $day ) && in_array( $day, $weekdays, true )
+              )
+              |> array_unique( ... )
+              |> array_values( ... )
+			: array();
+		$placeholder_dates = $this->get_always_shown_dates( $start_date, $end_date, $always_show );
 
 		$args = array(
 			'post_type'      => self::CPT,
@@ -2131,9 +2141,43 @@ class Fixtures {
 			);
 		}
 
-		$query = new \WP_Query( $args );
+		$query            = new \WP_Query( $args );
+		$fixtures_by_date = array();
+		while ( $query->have_posts() ) :
+			$query->the_post();
+			$id        = get_the_ID();
+			$date      = get_post_meta( $id, self::META_DATE, true );
+			$time      = get_post_meta( $id, self::META_KICK_OFF_TIME, true );
+			$venue     = get_post_meta( $id, self::META_VENUE, true );
+			$comp      = wp_get_object_terms( $id, self::TAX_COMPETITION, array( 'fields' => 'names' ) );
+			$comp_name = ! empty( $comp ) ? $comp[0] : '';
 
-		if ( ! $query->have_posts() ) {
+			if ( $time == '00:00' ) {
+				$time = '';
+			}
+
+			$fixture_title = get_the_title();
+			if ( $this->check_current_user_and_role( $id ) ) {
+				$edit_link     = home_url( '/fixtures/edit/?fixture_id=' . $id );
+				$fixture_title = sprintf( '<a href="%s">%s</a>', esc_url( $edit_link ), esc_html( $fixture_title ) );
+			} else {
+				$fixture_title = esc_html( $fixture_title );
+			}
+
+			$fixtures_by_date[ $date ][] = array(
+				'display_date'  => date_i18n( get_option( 'date_format' ), strtotime( $date ) ),
+				'time'          => $time,
+				'fixture_title' => $fixture_title,
+				'venue'         => $venue,
+				'comp_name'     => $comp_name,
+			);
+		endwhile;
+		wp_reset_postdata();
+
+		$dates = array_values( array_unique( array_merge( array_keys( $fixtures_by_date ), $placeholder_dates ) ) );
+		sort( $dates, SORT_STRING );
+
+		if ( empty( $dates ) ) {
 			return '<p>' . esc_html__( 'No fixtures found.', 'nrfc-fixtures' ) . '</p>';
 		}
 
@@ -2152,46 +2196,76 @@ class Fixtures {
 				</thead>
 				<tbody>
 				<?php
-				while ( $query->have_posts() ) :
-					$query->the_post();
-					$id        = get_the_ID();
-					$date      = get_post_meta( $id, self::META_DATE, true );
-					$time      = get_post_meta( $id, self::META_KICK_OFF_TIME, true );
-					$venue     = get_post_meta( $id, self::META_VENUE, true );
-					$comp      = wp_get_object_terms( $id, self::TAX_COMPETITION, array( 'fields' => 'names' ) );
-					$comp_name = ! empty( $comp ) ? $comp[0] : '';
-
-					if ( $time == '00:00' ) {
-						$time = '';
-					}
-
-					// Format date for display
-					$display_date = date_i18n( get_option( 'date_format' ), strtotime( $date ) );
-
-					$fixture_title = get_the_title();
-					if ( $this->check_current_user_and_role( $id ) ) {
-						$edit_link     = home_url( '/fixtures/edit/?fixture_id=' . $id );
-						$fixture_title = sprintf( '<a href="%s">%s</a>', esc_url( $edit_link ), esc_html( $fixture_title ) );
-					} else {
-						$fixture_title = esc_html( $fixture_title );
-					}
+				foreach ( $dates as $date ) :
+					if ( empty( $fixtures_by_date[ $date ] ) ) :
+						$display_date = date_i18n( get_option( 'date_format' ), strtotime( $date ) );
 					?>
 					<tr>
 						<td><?php echo esc_html( $display_date ); ?></td>
-						<td><?php echo esc_html( $time ); ?></td>
-						<td><?php echo $fixture_title; ?></td>
-						<td><?php echo esc_html( $venue ); ?></td>
-						<td><?php echo esc_html( $comp_name ); ?></td>
+						<td></td>
+						<td></td>
+						<td></td>
+						<td></td>
 					</tr>
 					<?php
-				endwhile;
-				wp_reset_postdata();
+					else :
+						foreach ( $fixtures_by_date[ $date ] as $fixture ) :
+							?>
+							<tr>
+								<td><?php echo esc_html( $fixture['display_date'] ); ?></td>
+								<td><?php echo esc_html( $fixture['time'] ); ?></td>
+								<td><?php echo $fixture['fixture_title']; ?></td>
+								<td><?php echo esc_html( $fixture['venue'] ); ?></td>
+								<td><?php echo esc_html( $fixture['comp_name'] ); ?></td>
+							</tr>
+							<?php
+						endforeach;
+					endif;
+				endforeach;
 				?>
 				</tbody>
 			</table>
 		</div>
 		<?php
 		return ob_get_clean();
+	}
+
+	/**
+	 * Return selected weekdays within a valid, inclusive date range.
+	 *
+	 * @param array<string> $weekdays
+	 * @return array<string>
+	 */
+	private function get_always_shown_dates( string $start_date, string $end_date, array $weekdays ): array {
+		if ( empty( $weekdays ) || '' === $start_date || '' === $end_date ) {
+			return array();
+		}
+
+		$start = \DateTimeImmutable::createFromFormat( '!Y-m-d', $start_date );
+		$start_errors = \DateTimeImmutable::getLastErrors();
+		$end   = \DateTimeImmutable::createFromFormat( '!Y-m-d', $end_date );
+		$end_errors = \DateTimeImmutable::getLastErrors();
+
+		if (
+			false === $start ||
+			false === $end ||
+			( false !== $start_errors && ( $start_errors['warning_count'] > 0 || $start_errors['error_count'] > 0 ) ) ||
+			( false !== $end_errors && ( $end_errors['warning_count'] > 0 || $end_errors['error_count'] > 0 ) ) ||
+			$start->format( 'Y-m-d' ) !== $start_date ||
+			$end->format( 'Y-m-d' ) !== $end_date ||
+			$start > $end
+		) {
+			return array();
+		}
+
+		$dates = array();
+		for ( $date = $start; $date <= $end; $date = $date->modify( '+1 day' ) ) {
+			if ( in_array( strtolower( $date->format( 'l' ) ), $weekdays, true ) ) {
+				$dates[] = $date->format( 'Y-m-d' );
+			}
+		}
+
+		return $dates;
 	}
 
 	public function check_current_user_and_role( $post_id ): bool {
@@ -2422,6 +2496,16 @@ class Fixtures {
  */
 class FixtureListWidget extends \WP_Widget {
 
+	private const WEEKDAYS = array(
+		'monday',
+		'tuesday',
+		'wednesday',
+		'thursday',
+		'friday',
+		'saturday',
+		'sunday',
+	);
+
 	public function __construct() {
 		parent::__construct(
 			'fixture_list_widget',
@@ -2431,10 +2515,21 @@ class FixtureListWidget extends \WP_Widget {
 	}
 
 	public function form( $instance ): void {
-		$title     = $instance['title'] ?? '';
-		$team_id   = $instance['teamId'] ?? '';
-		$startDate = $instance['startDate'] ?? '';
-		$endDate   = $instance['endDate'] ?? '';
+		$title       = $instance['title'] ?? '';
+		$team_id     = $instance['teamId'] ?? '';
+		$startDate   = $instance['startDate'] ?? '';
+		$endDate     = $instance['endDate'] ?? '';
+		$always_show = is_array( $instance['always_show'] ?? null ) ? $instance['always_show'] : array();
+
+		$weekday_labels = array(
+			'monday'    => __( 'Monday', 'nrfc-fixtures' ),
+			'tuesday'   => __( 'Tuesday', 'nrfc-fixtures' ),
+			'wednesday' => __( 'Wednesday', 'nrfc-fixtures' ),
+			'thursday'  => __( 'Thursday', 'nrfc-fixtures' ),
+			'friday'    => __( 'Friday', 'nrfc-fixtures' ),
+			'saturday'  => __( 'Saturday', 'nrfc-fixtures' ),
+			'sunday'    => __( 'Sunday', 'nrfc-fixtures' ),
+		);
 
 		$teams = get_terms(
 			array(
@@ -2473,6 +2568,19 @@ class FixtureListWidget extends \WP_Widget {
 					name="<?php echo esc_attr( $this->get_field_name( 'endDate' ) ); ?>" type="date"
 					value="<?php echo esc_attr( $endDate ); ?>">
 		</p>
+		<fieldset>
+			<legend><?php esc_html_e( 'Always show', 'nrfc-fixtures' ); ?></legend>
+			<p><?php esc_html_e( 'Force an entry on selected weekdays even when there is no fixture. Set both start and end dates.', 'nrfc-fixtures' ); ?></p>
+			<?php foreach ( $weekday_labels as $day => $label ) : ?>
+				<label for="<?php echo esc_attr( $this->get_field_id( 'always_show_' . $day ) ); ?>">
+					<input id="<?php echo esc_attr( $this->get_field_id( 'always_show_' . $day ) ); ?>"
+						name="<?php echo esc_attr( $this->get_field_name( 'always_show' ) ); ?>[]"
+						type="checkbox" value="<?php echo esc_attr( $day ); ?>"
+						<?php checked( in_array( $day, $always_show, true ) ); ?>>
+					<?php echo esc_html( $label ); ?>
+				</label><br>
+			<?php endforeach; ?>
+		</fieldset>
 		<?php
 	}
 
@@ -2482,6 +2590,10 @@ class FixtureListWidget extends \WP_Widget {
 		$instance['teamId']    = sanitize_text_field( $new_instance['teamId'] ?? '' );
 		$instance['startDate'] = sanitize_text_field( $new_instance['startDate'] ?? '' );
 		$instance['endDate']   = sanitize_text_field( $new_instance['endDate'] ?? '' );
+		$days                    = is_array( $new_instance['always_show'] ?? null ) ? $new_instance['always_show'] : array();
+		$instance['always_show'] = array_values(
+			array_filter( self::WEEKDAYS, static fn( string $day ): bool => in_array( $day, $days, true ) )
+		);
 
 		return $instance;
 	}
@@ -2497,9 +2609,10 @@ class FixtureListWidget extends \WP_Widget {
 		$fixtures = new Fixtures();
 		echo $fixtures->render_fixtures_block(
 			array(
-				'teamId'    => $instance['teamId'] ?? '',
-				'startDate' => $instance['startDate'] ?? '',
-				'endDate'   => $instance['endDate'] ?? '',
+				'teamId'      => $instance['teamId'] ?? '',
+				'startDate'   => $instance['startDate'] ?? '',
+				'endDate'     => $instance['endDate'] ?? '',
+				'always_show' => $instance['always_show'] ?? array(),
 			)
 		);
 
