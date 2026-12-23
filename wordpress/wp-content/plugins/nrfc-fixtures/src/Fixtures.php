@@ -131,6 +131,8 @@ class Fixtures {
 
 		// Register Gutenberg block
 		add_action( 'init', array( $this, 'register_fixtures_block' ) );
+		add_action( 'admin_post_nrfc_fixtures_ical', array( $this, 'handle_ical_export' ) );
+		add_action( 'admin_post_nopriv_nrfc_fixtures_ical', array( $this, 'handle_ical_export' ) );
 
 		// Register Widget
 		add_action( 'widgets_init', array( $this, 'register_fixtures_widget' ) );
@@ -2100,49 +2102,11 @@ class Fixtures {
 			: array();
 		$placeholder_dates = $this->get_always_shown_dates( $start_date, $end_date, $always_show );
 
-		$args = array(
-			'post_type'      => self::CPT,
-			'post_status'    => 'publish',
-			'posts_per_page' => - 1,
-			'meta_key'       => self::META_DATE,
-			'orderby'        => 'meta_value',
-			'order'          => 'ASC',
-		);
+		$args = $this->get_fixture_query_args( $team_id, $start_date, $end_date );
 
-		$meta_query = array();
-		if ( $start_date ) {
-			$meta_query[] = array(
-				'key'     => self::META_DATE,
-				'value'   => $start_date,
-				'compare' => '>=',
-				'type'    => 'DATE',
-			);
-		}
-		if ( $end_date ) {
-			$meta_query[] = array(
-				'key'     => self::META_DATE,
-				'value'   => $end_date,
-				'compare' => '<=',
-				'type'    => 'DATE',
-			);
-		}
-
-		if ( ! empty( $meta_query ) ) {
-			$args['meta_query'] = $meta_query;
-		}
-
-		if ( $team_id > 0 ) {
-			$args['tax_query'] = array(
-				array(
-					'taxonomy' => self::TAX_TEAM,
-					'field'    => 'term_id',
-					'terms'    => $team_id,
-				),
-			);
-		}
-
-		$query            = new \WP_Query( $args );
-		$fixtures_by_date = array();
+		$query             = new \WP_Query( $args );
+		$fixtures_by_date  = array();
+		$calendar_fixtures = array();
 		while ( $query->have_posts() ) :
 			$query->the_post();
 			$id        = get_the_ID();
@@ -2170,6 +2134,14 @@ class Fixtures {
 				'fixture_title' => $fixture_title,
 				'venue'         => $venue,
 				'comp_name'     => $comp_name,
+			);
+			$calendar_fixtures[] = array(
+				'id'          => $id,
+				'title'       => get_the_title(),
+				'date'        => $date,
+				'time'        => get_post_meta( $id, self::META_KICK_OFF_TIME, true ),
+				'venue'       => $venue,
+				'competition' => $comp_name,
 			);
 		endwhile;
 		wp_reset_postdata();
@@ -2225,9 +2197,286 @@ class Fixtures {
 				?>
 				</tbody>
 			</table>
+			<?php if ( '' !== $this->generate_icalendar( $calendar_fixtures ) ) : ?>
+				<p class="nrfc-fixtures-ical-download">
+					<a href="<?php echo esc_url( $this->get_ical_download_url( $team_id, $start_date, $end_date ) ); ?>">
+						<?php esc_html_e( 'Download fixtures as iCalendar', 'nrfc-fixtures' ); ?>
+					</a>
+				</p>
+			<?php endif; ?>
 		</div>
 		<?php
 		return ob_get_clean();
+	}
+
+	/**
+	 * Build the query shared by the fixtures table and its iCalendar download.
+	 *
+	 * @return array<string, mixed>
+	 */
+	private function get_fixture_query_args( int $team_id, string $start_date, string $end_date ): array {
+		$args = array(
+			'post_type'      => self::CPT,
+			'post_status'    => 'publish',
+			'posts_per_page' => - 1,
+			'meta_key'       => self::META_DATE,
+			'orderby'        => 'meta_value',
+			'order'          => 'ASC',
+		);
+
+		$meta_query = array();
+		if ( $start_date ) {
+			$meta_query[] = array(
+				'key'     => self::META_DATE,
+				'value'   => $start_date,
+				'compare' => '>=',
+				'type'    => 'DATE',
+			);
+		}
+		if ( $end_date ) {
+			$meta_query[] = array(
+				'key'     => self::META_DATE,
+				'value'   => $end_date,
+				'compare' => '<=',
+				'type'    => 'DATE',
+			);
+		}
+
+		if ( ! empty( $meta_query ) ) {
+			$args['meta_query'] = $meta_query;
+		}
+
+		if ( $team_id > 0 ) {
+			$args['tax_query'] = array(
+				array(
+					'taxonomy' => self::TAX_TEAM,
+					'field'    => 'term_id',
+					'terms'    => $team_id,
+				),
+			);
+		}
+
+		return $args;
+	}
+
+	/**
+	 * Stream a calendar containing the published fixtures selected by the block filters.
+	 */
+	public function handle_ical_export(): void {
+		$filters = $this->get_ical_export_filters();
+		if ( is_wp_error( $filters ) ) {
+			status_header( 400 );
+			wp_die( esc_html( $filters->get_error_message() ), esc_html__( 'Bad Request', 'nrfc-fixtures' ), array( 'response' => 400 ) );
+		}
+
+		$query    = new \WP_Query( $this->get_fixture_query_args( $filters['teamId'], $filters['startDate'], $filters['endDate'] ) );
+		$fixtures = array();
+		foreach ( $query->posts as $post ) {
+			$id          = (int) $post->ID;
+			$competition = wp_get_object_terms( $id, self::TAX_COMPETITION, array( 'fields' => 'names' ) );
+			$fixtures[] = array(
+				'id'          => $id,
+				'title'       => get_the_title( $post ),
+				'date'        => get_post_meta( $id, self::META_DATE, true ),
+				'time'        => get_post_meta( $id, self::META_KICK_OFF_TIME, true ),
+				'venue'       => get_post_meta( $id, self::META_VENUE, true ),
+				'competition' => ! empty( $competition ) ? $competition[0] : '',
+			);
+		}
+
+		$calendar = $this->generate_icalendar( $fixtures );
+		if ( '' === $calendar ) {
+			status_header( 404 );
+			wp_die( esc_html__( 'No fixtures found.', 'nrfc-fixtures' ), esc_html__( 'Not Found', 'nrfc-fixtures' ), array( 'response' => 404 ) );
+		}
+
+		nocache_headers();
+		header( 'Content-Type: text/calendar; charset=utf-8' );
+		header( 'Content-Disposition: attachment; filename="nrfc-fixtures.ics"' );
+		echo $calendar;
+		exit;
+	}
+
+	/**
+	 * Validate and sanitize the public download filters.
+	 *
+	 * @return array{teamId: int, startDate: string, endDate: string}|\WP_Error
+	 */
+	private function get_ical_export_filters(): array|\WP_Error {
+		$team_id = 0;
+		if ( isset( $_GET['teamId'] ) ) {
+			if ( ! is_scalar( $_GET['teamId'] ) || ! preg_match( '/^[1-9]\d*$/', (string) $_GET['teamId'] ) ) {
+				return new \WP_Error( 'invalid_team', __( 'The selected team is invalid.', 'nrfc-fixtures' ) );
+			}
+			$team_id = (int) $_GET['teamId'];
+		}
+
+		$dates = array();
+		foreach ( array( 'startDate', 'endDate' ) as $key ) {
+			$date = '';
+			if ( isset( $_GET[ $key ] ) ) {
+				if ( ! is_scalar( $_GET[ $key ] ) ) {
+					return new \WP_Error( 'invalid_date', __( 'The selected date range is invalid.', 'nrfc-fixtures' ) );
+				}
+				$date = sanitize_text_field( (string) $_GET[ $key ] );
+			}
+			if ( '' !== $date && ! $this->is_valid_fixture_date( $date ) ) {
+				return new \WP_Error( 'invalid_date', __( 'The selected date range is invalid.', 'nrfc-fixtures' ) );
+			}
+			$dates[ $key ] = $date;
+		}
+
+		return array(
+			'teamId'    => $team_id,
+			'startDate' => $dates['startDate'],
+			'endDate'   => $dates['endDate'],
+		);
+	}
+
+	/**
+	 * Build a downloadable URL using the same filters as the rendered block.
+	 */
+	private function get_ical_download_url( int $team_id, string $start_date, string $end_date ): string {
+		$args = array( 'action' => 'nrfc_fixtures_ical' );
+		if ( $team_id > 0 ) {
+			$args['teamId'] = $team_id;
+		}
+		if ( '' !== $start_date ) {
+			$args['startDate'] = $start_date;
+		}
+		if ( '' !== $end_date ) {
+			$args['endDate'] = $end_date;
+		}
+
+		return admin_url( 'admin-post.php?' . http_build_query( $args, '', '&', PHP_QUERY_RFC3986 ) );
+	}
+
+	/**
+	 * Serialize fixture records as an iCalendar document.
+	 *
+	 * @param array<int, array{id: int, title: string, date: string, time: string, venue: string, competition: string}> $fixtures
+	 */
+	private function generate_icalendar( array $fixtures ): string {
+		$host = parse_url( home_url(), PHP_URL_HOST );
+		$host = is_string( $host ) ? preg_replace( '/[^A-Za-z0-9.-]/', '', $host ) : '';
+		$host = '' !== $host ? $host : 'localhost';
+		$lines = array(
+			'BEGIN:VCALENDAR',
+			'VERSION:2.0',
+			'PRODID:-//NRFC//Fixtures//EN',
+			'CALSCALE:GREGORIAN',
+			'METHOD:PUBLISH',
+		);
+
+		foreach ( $fixtures as $fixture ) {
+			$id    = (int) ( $fixture['id'] ?? 0 );
+			$date  = (string) ( $fixture['date'] ?? '' );
+			$title = html_entity_decode( (string) ( $fixture['title'] ?? '' ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+			if ( $id < 1 || '' === $title || ! $this->is_valid_fixture_date( $date ) ) {
+				continue;
+			}
+
+			$time = trim( (string) ( $fixture['time'] ?? '' ) );
+			$is_all_day = '' === $time || '00:00' === $time || '00:00:00' === $time;
+			if ( $is_all_day ) {
+				$start = \DateTimeImmutable::createFromFormat( '!Y-m-d', $date );
+				if ( false === $start ) {
+					continue;
+				}
+				$end = $start->modify( '+1 day' );
+				$lines[] = 'BEGIN:VEVENT';
+				$lines[] = 'UID:fixture-' . $id . '@' . $host;
+				$lines[] = 'DTSTAMP:' . gmdate( 'Ymd\\THis\\Z' );
+				$lines[] = 'DTSTART;VALUE=DATE:' . $start->format( 'Ymd' );
+				$lines[] = 'DTEND;VALUE=DATE:' . $end->format( 'Ymd' );
+			} else {
+				$start = \DateTimeImmutable::createFromFormat( '!Y-m-d H:i', $date . ' ' . $time, wp_timezone() );
+				$errors = \DateTimeImmutable::getLastErrors();
+				if (
+					false === $start
+					|| ( false !== $errors && ( $errors['warning_count'] > 0 || $errors['error_count'] > 0 ) )
+					|| $start->format( 'Y-m-d H:i' ) !== $date . ' ' . $time
+				) {
+					continue;
+				}
+				$end = $start->modify( '+2 hours' );
+				$lines[] = 'BEGIN:VEVENT';
+				$lines[] = 'UID:fixture-' . $id . '@' . $host;
+				$lines[] = 'DTSTAMP:' . gmdate( 'Ymd\\THis\\Z' );
+				$lines[] = 'DTSTART:' . $start->setTimezone( new \DateTimeZone( 'UTC' ) )->format( 'Ymd\\THis\\Z' );
+				$lines[] = 'DTEND:' . $end->setTimezone( new \DateTimeZone( 'UTC' ) )->format( 'Ymd\\THis\\Z' );
+			}
+
+			$lines[] = 'SUMMARY:' . $this->escape_ical_text( $title );
+			$venue = (string) ( $fixture['venue'] ?? '' );
+			if ( '' !== $venue ) {
+				$lines[] = 'LOCATION:' . $this->escape_ical_text( $venue );
+			}
+			$competition = (string) ( $fixture['competition'] ?? '' );
+			if ( '' !== $competition ) {
+				$lines[] = 'DESCRIPTION:' . $this->escape_ical_text( $competition );
+			}
+			$lines[] = 'END:VEVENT';
+		}
+
+		if ( 5 === count( $lines ) ) {
+			return '';
+		}
+
+		$lines[] = 'END:VCALENDAR';
+		$folded_lines = array_map( array( $this, 'fold_ical_line' ), $lines );
+		return implode( "\r\n", $folded_lines ) . "\r\n";
+	}
+
+	/**
+	 * Check that a date is a real date in YYYY-MM-DD format.
+	 */
+	private function is_valid_fixture_date( string $date ): bool {
+		$parsed = \DateTimeImmutable::createFromFormat( '!Y-m-d', $date );
+		$errors = \DateTimeImmutable::getLastErrors();
+		return false !== $parsed
+			&& ( false === $errors || ( 0 === $errors['warning_count'] && 0 === $errors['error_count'] ) )
+			&& $parsed->format( 'Y-m-d' ) === $date;
+	}
+
+	/**
+	 * Escape iCalendar text values as defined by RFC 5545.
+	 */
+	private function escape_ical_text( string $text ): string {
+		$escaped = str_replace(
+			array( '\\', "\r\n", "\r", "\n", ',', ';' ),
+			array( '\\\\', '\\n', '\\n', '\\n', '\\,', '\\;' ),
+			$text
+		);
+
+		return preg_replace( '/[\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\x7F]/u', '', $escaped ) ?? '';
+	}
+
+	/**
+	 * Fold an iCalendar content line without splitting UTF-8 characters.
+	 */
+	private function fold_ical_line( string $line ): string {
+		$characters = preg_split( '//u', $line, -1, PREG_SPLIT_NO_EMPTY );
+		if ( false === $characters ) {
+			return wordwrap( $line, 75, "\r\n ", true );
+		}
+
+		$folded = array();
+		$current = '';
+		$current_length = 0;
+		foreach ( $characters as $character ) {
+			$length = strlen( $character );
+			if ( $current_length + $length > 75 ) {
+				$folded[] = $current;
+				$current = ' ';
+				$current_length = 1;
+			}
+			$current .= $character;
+			$current_length += $length;
+		}
+
+		$folded[] = $current;
+		return implode( "\r\n", $folded );
 	}
 
 	/**
