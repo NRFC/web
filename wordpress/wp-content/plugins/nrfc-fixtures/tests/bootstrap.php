@@ -434,6 +434,18 @@ if ( ! function_exists( 'home_url' ) ) {
 	}
 }
 
+if ( ! function_exists( 'admin_url' ) ) {
+	function admin_url( string $path = '' ): string {
+		return home_url( '/wp-admin/' . ltrim( $path, '/' ) );
+	}
+}
+
+if ( ! function_exists( 'wp_timezone' ) ) {
+	function wp_timezone(): DateTimeZone {
+		return new DateTimeZone( 'Europe/London' );
+	}
+}
+
 if ( ! function_exists( 'rest_url' ) ) {
 	function rest_url( string $path = '', string $scheme = 'rest' ): string {
 		return 'http://example.org/wp-json/' . ltrim( $path, '/' );
