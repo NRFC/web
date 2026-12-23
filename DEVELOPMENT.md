@@ -28,6 +28,8 @@ The system is running in a container, so you need to connect to it from your IDE
 
 ## XDEBUG
 
+PHP 8.6 requires the Xdebug 3.6.0alpha1 pre-release, which is installed with PIE during the development image build.
+
 1. Set the Xdebug port
     1. Go to: Settings/Preferences → PHP → Debug
     2. Set:
