@@ -2,10 +2,10 @@
 
 ## Project Overview
 
-This is a **Docker-based WordPress development environment** for the Norwich Rugby Football Club (NRFC) website. The project uses Docker Compose to orchestrate a PHP 8.4 Apache web server and MariaDB database, with automated syncing from a live development server.
+This is a **Docker-based WordPress development environment** for the Norwich Rugby Football Club (NRFC) website. The project uses Docker Compose to orchestrate a PHP 8.6 Apache web server and MariaDB database, with automated syncing from a live development server.
 
 ### Key Technologies
-- **PHP**: 8.4 with Apache
+- **PHP**: 8.6 with Apache
 - **Database**: MariaDB (latest)
 - **Container Orchestration**: Docker Compose
 - **WordPress CLI**: For command-line management
@@ -19,7 +19,7 @@ This is a **Docker-based WordPress development environment** for the Norwich Rug
 ### Docker Services
 
 #### 1. **nrfc-wp-dev-web** (Web Server)
-- **Image**: Custom built from `Dockerfile` (PHP 8.4 + Apache)
+- **Image**: Custom built from `Dockerfile` (PHP 8.6 + Apache)
 - **Port**: 8015
 - **Extensions Installed**: GD, MySQLi, PDO MySQL, ZIP, EXIF, Intl, BCMath, OPCache, SOAP
 - **Build Target**: `dev` stage with Xdebug enabled
@@ -266,8 +266,8 @@ This generates `sample_fixtures.csv` with:
 
 ## Environment Configuration
 
-### Build Arguments
-- **PHP_VERSION**: Specified in `compose.yaml` as `8.4` (modifiable)
+### PHP Version
+- The Docker build uses PHP 8.6, fixed in `Dockerfile` with no version build argument.
 
 ### Environment Variables (Configurable)
 
@@ -439,7 +439,7 @@ docker compose up -d          # Restart with fresh volume
 
 The `Dockerfile` uses multi-stage builds:
 
-- **base**: Common PHP 8.4 + Apache setup with all extensions
+- **base**: Common PHP 8.6 + Apache setup with all extensions
 - **dev**: Development stage with Xdebug and verbose error reporting
 - **production**: Production stage with OPCache and security hardening
 
@@ -468,7 +468,7 @@ docker build --target production .
 
 - [WordPress CLI Documentation](https://make.wordpress.org/cli/handbook/)
 - [Docker Compose Documentation](https://docs.docker.com/compose/)
-- [PHP 8.4 Changes](https://www.php.net/manual/en/migration84.php)
+- [PHP 8.6 Changes](https://www.php.net/manual/en/migration86.php)
 - [Xdebug Configuration](https://xdebug.org/docs/step_debugger)
 - [MariaDB Documentation](https://mariadb.com/documentation/)
 

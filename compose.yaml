@@ -4,8 +4,6 @@ services:
     build:
       context: .
       target: dev
-      args:
-        PHP_VERSION: 8.6
     volumes:
       - ./wordpress:/var/www/html
       - ./wp:/usr/local/bin/wp

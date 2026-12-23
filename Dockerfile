@@ -1,8 +1,5 @@
 # Multi-stage build for development and production
-FROM php:8.6-apache as base
-
-# Set build argument for version
-ARG VERSION=8.6
+FROM php:8.6-apache AS base
 
 # Install system dependencies
 RUN apt-get update && apt-get install -y \
@@ -41,11 +38,11 @@ RUN a2enmod rewrite headers
 WORKDIR /var/www/html
 
 # Development stage
-FROM base as dev
+FROM base AS dev
 
 # Install Xdebug for development
-RUN pecl install xdebug \
-    && docker-php-ext-enable xdebug
+RUN --mount=type=bind,from=ghcr.io/php/pie:bin,source=/pie,target=/usr/local/bin/pie \
+    pie install --no-cache --auto-install-build-tools --auto-install-system-dependencies xdebug/xdebug:3.6.0alpha1
 
 # Copy development configuration
 COPY docker/development/xdebug.ini /usr/local/etc/php/conf.d/xdebug.ini
@@ -71,7 +68,7 @@ RUN curl -O https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli
 USER www-user
 
 # Production stage
-FROM base as production
+FROM base AS production
 
 # Copy production configuration
 COPY docker/production/apache-security.conf /etc/apache2/conf-available/security.conf
